@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#02040b">
+<title>Night Sky Fireworks</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#02040b;color:#fff;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:manipulation}
+.top{position:fixed;top:18px;left:50%;transform:translateX(-50%);font-size:10px;letter-spacing:.32em;text-transform:uppercase;color:#ffffff55;pointer-events:none;white-space:nowrap}
+.controls{position:fixed;right:clamp(12px,3vw,34px);top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:9px}
+button{font:inherit;color:#ffffffd9;background:#10182a88;border:1px solid #ffffff30;border-radius:999px;padding:10px 15px;min-width:116px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);cursor:pointer;transition:background .2s,border-color .2s,transform .2s}
+button:hover,button.active{background:#ffffff22;border-color:#ffffffa0;transform:translateX(-3px)}
+button:focus-visible{outline:2px solid white;outline-offset:3px}
+#sound{position:fixed;left:clamp(12px,3vw,28px);top:20px;min-width:0;padding:9px 13px;font-size:12px}
+.hint{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);font-size:11px;letter-spacing:.15em;text-transform:uppercase;color:#ffffff65;pointer-events:none;white-space:nowrap}
+@media(max-width:560px){.controls{top:auto;bottom:max(64px,env(safe-area-inset-bottom));right:10px;gap:6px}.controls button{min-width:98px;padding:8px 11px;font-size:12px}.top{top:22px;font-size:9px}.hint{left:12px;transform:none;bottom:max(25px,env(safe-area-inset-bottom));font-size:9px}}
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<div class="top">A little magic in the night</div>
+<button id="sound" aria-pressed="false">♫ Sound: Off</button>
+<div class="controls" aria-label="Firework styles">
+<button class="active" data-style="classic">✦ Classic</button>
+<button data-style="dragon">🐉 Dragon</button>
+<button data-style="christmas">🎄 Christmas</button>
+<button data-style="gold">✧ Golden</button>
+</div>
+<div class="hint">Tap anywhere in the sky</div>
+<script>
+(()=>{
+const canvas=document.querySelector('#sky'),ctx=canvas.getContext('2d');
+let W,H,DPR,particles=[],rockets=[],stars=[],style='classic',audioOn=false,audioCtx=null;
+const rnd=(a,b)=>a+Math.random()*(b-a);
+function resize(){
+ DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;
+ canvas.width=Math.round(W*DPR);canvas.height=Math.round(H*DPR);
+ ctx.setTransform(DPR,0,0,DPR,0,0);
+ makeStars();
+}
+function makeStars(){stars=Array.from({length:Math.floor(W*H/6500)},()=>({x:Math.random()*W,y:Math.random()*H*.82,r:rnd(.35,1.15),a:rnd(.15,.65),p:rnd(0,6.28)}));}
+addEventListener('resize',resize);resize();
+
+function audio(){
+ if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+ if(audioCtx.state==='suspended')audioCtx.resume();
+}
+function noiseBurst(duration,filterFreq,volume){
+ if(!audioOn)return;audio();
+ const n=Math.floor(audioCtx.sampleRate*duration),buffer=audioCtx.createBuffer(1,n,audioCtx.sampleRate),data=buffer.getChannelData(0);
+ for(let i=0;i<n;i++)data[i]=(Math.random()*2-1)*(1-i/n)**2;
+ const src=audioCtx.createBufferSource(),filter=audioCtx.createBiquadFilter(),gain=audioCtx.createGain();
+ src.buffer=buffer;filter.type='lowpass';filter.frequency.value=filterFreq;
+ gain.gain.setValueAtTime(volume,audioCtx.currentTime);gain.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+duration);
+ src.connect(filter);filter.connect(gain);gain.connect(audioCtx.destination);src.start();
+}
+function launchSound(){
+ if(!audioOn)return;audio();const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+ o.type='sawtooth';o.frequency.setValueAtTime(150,audioCtx.currentTime);o.frequency.exponentialRampToValueAtTime(650,audioCtx.currentTime+.28);
+ g.gain.setValueAtTime(.0001,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.075,audioCtx.currentTime+.04);g.gain.exponentialRampToValueAtTime(.0001,audioCtx.currentTime+.32);
+ o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+.34);
+}
+function boomSound(kind){
+ if(!audioOn)return;
+ noiseBurst(kind==='dragon'?.75:.58,kind==='gold'?900:1500,kind==='gold'?.22:.28);
+ if(kind==='dragon')setTimeout(()=>noiseBurst(.5,700,.16),100);
+}
+class Particle{
+ constructor(x,y,vx,vy,color,life,size,gravity,drag,glow=true,kind='dot'){
+ Object.assign(this,{x,y,vx,vy,color,life,max:life,size,gravity,drag,glow,kind,twinkle:Math.random()*6});
+ }
+ update(){this.vx*=this.drag;this.vy=this.vy*this.drag+this.gravity;this.x+=this.vx;this.y+=this.vy;this.life-=.012;}
+ draw(){
+ const f=Math.max(0,this.life/this.max);ctx.globalAlpha=f;
+ if(this.glow){ctx.shadowBlur=12;ctx.shadowColor=this.color}
+ ctx.fillStyle=this.color;
+ if(this.kind==='star'){
+ ctx.save();ctx.translate(this.x,this.y);ctx.rotate(this.twinkle);
+ ctx.fillRect(-this.size/2,-this.size*2,this.size,this.size*4);
+ ctx.fillRect(-this.size*2,-this.size/2,this.size*4,this.size);ctx.restore();
+ }else{ctx.beginPath();ctx.arc(this.x,this.y,Math.max(.1,this.size*f),0,Math.PI*2);ctx.fill()}
+ ctx.shadowBlur=0;
+ }
+}
+const palettes={
+ classic:['#ff496c','#ffd166','#55e6d0','#64a8ff','#d49aff','#fff5dc'],
+ dragon:['#ff2600','#ff6500','#ffad19','#ffe45c','#fff3d0'],
+ christmas:['#ff334f','#21e879','#f8fff5','#e9c66c'],
+ gold:['#fff4c2','#ffdb69','#ffad36','#fff']
+};
+function burst(x,y,type){
+ const colors=palettes[type]||palettes.classic;
+ const count=type==='dragon'?190:145;
+ for(let i=0;i<count;i++){
+  let angle=Math.random()*Math.PI*2;
+  // Slightly varied radial velocity gives a natural chrysanthemum-like burst.
+  let speed=Math.pow(Math.random(),.38)*rnd(2.2,type==='dragon'?7.1:6.1);
+  let color=colors[Math.floor(Math.random()*colors.length)];
+  particles.push(new Particle(x,y,Math.cos(angle)*speed,Math.sin(angle)*speed,color,rnd(.72,1.45),rnd(1,2.5),type==='gold'?.022:.052,rnd(.979,.992),true,type==='christmas'&&Math.random()<.22?'star':'dot'));
+ }
+ // Bright central flash and a delicate secondary glitter ring.
+ particles.push(new Particle(x,y,0,0,'#fff',.28,5,0,1,true));
+ for(let i=0;i<42;i++){let a=i/42*Math.PI*2;particles.push(new Particle(x,y,Math.cos(a)*rnd(2.4,4.2),Math.sin(a)*rnd(2.4,4.2),colors[0],1.05,1.1,.018,.993));}
+ boomSound(type);
+}
+function launch(x,y,type=style){
+ const sx=x+rnd(-W*.10,W*.10),sy=H+12;
+ rockets.push({x:sx,y:sy,tx:x,ty:y,v:rnd(8.5,11),type,trail:[]});launchSound();
+}
+function dragon(x,y){
+ // Three fiery comet arcs form a stylised dragon sweep before the main burst.
+ for(let k=0;k<3;k++)for(let i=0;i<28;i++){
+  const t=i/28,a=t*Math.PI*2+k*2.1,px=x+Math.cos(a)*t*62,py=y+85-t*145;
+  particles.push(new Particle(px,py,rnd(-.6,.6),rnd(-1.8,-.3),k%2?'#ff4a12':'#ffd34e',rnd(.5,.9),rnd(1.5,2.8),.015,.975,true,'star'));
+ }
+ burst(x,y,'dragon');
+}
+function christmas(x,y){
+ burst(x,y,'christmas');
+ // A tiny sparkling tree-shaped afterglow below the burst.
+ for(let row=0;row<5;row++){let n=row*2+1;for(let j=0;j<n;j++){
+ const px=x+(j-(n-1)/2)*12,py=y+74+row*14;
+ particles.push(new Particle(px,py,rnd(-.2,.2),rnd(-1.1,-.3),Math.random()<.25?'#ffd86b':'#29e879',rnd(.7,1.2),2,.006,.986,true,'star'));
+ }}
+}
+function tap(x,y){if(style==='dragon')dragon(x,y);else if(style==='christmas')christmas(x,y);else launch(x,y,style)}
+canvas.addEventListener('pointerdown',e=>{e.preventDefault();tap(e.clientX,e.clientY)},{passive:false});
+document.querySelectorAll('[data-style]').forEach(b=>b.addEventListener('click',()=>{style=b.dataset.style;document.querySelectorAll('[data-style]').forEach(x=>x.classList.toggle('active',x===b))}));
+document.querySelector('#sound').addEventListener('click',e=>{
+ audioOn=!audioOn;e.currentTarget.textContent=audioOn?'♫ Sound: On':'♫ Sound: Off';e.currentTarget.setAttribute('aria-pressed',String(audioOn));
+ if(audioOn){audio();noiseBurst(.12,1200,.035)}
+});
+let previous=0;
+function render(t){
+ const dt=Math.min(40,t-previous||16);previous=t;
+ ctx.globalAlpha=1;ctx.fillStyle='rgba(2,4,11,.22)';ctx.fillRect(0,0,W,H);
+ // Subtle distant night haze, no distracting scenery.
+ const haze=ctx.createRadialGradient(W*.5,H*.68,0,W*.5,H*.68,Math.max(W,H)*.75);
+ haze.addColorStop(0,'rgba(18,29,58,.12)');haze.addColorStop(1,'rgba(2,4,11,0)');
+ ctx.fillStyle=haze;ctx.fillRect(0,0,W,H);
+ for(const s of stars){ctx.globalAlpha=s.a*(.78+.22*Math.sin(t*.0007+s.p));ctx.fillStyle='#dce8ff';ctx.fillRect(s.x,s.y,s.r,s.r)}
+ ctx.globalAlpha=1;
+ for(let i=rockets.length-1;i>=0;i--){
+  const r=rockets[i],dx=r.tx-r.x,dy=r.ty-r.y,dist=Math.hypot(dx,dy),step=Math.min(r.v,dist);
+  r.x+=dx/dist*step;r.y+=dy/dist*step;
+  particles.push(new Particle(r.x,r.y,rnd(-.25,.25),rnd(.7,1.5),'#ffe4ae',.36,rnd(1,1.8),.012,.93,true));
+  if(dist<=r.v+2){burst(r.tx,r.ty,r.type);rockets.splice(i,1)}
+ }
+ for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.update();p.draw();if(p.life<=0)particles.splice(i,1)}
+ ctx.globalAlpha=1;requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
